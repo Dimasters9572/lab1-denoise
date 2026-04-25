@@ -1,118 +1,129 @@
-"""
-Модуль для обработки изображений: шумоподавление, построение гистограмм и графика шума
-"""
-
-import numpy as np
-import matplotlib
-
-matplotlib.use('Agg')  # Бэкенд без GUI (для работы на сервере)
-import matplotlib.pyplot as plt
-from PIL import Image
 import cv2
+import numpy as np
+import matplotlib.pyplot as plt
+from PIL import Image, ImageDraw
+from datetime import datetime
+import os
 
 
 def denoise_image(input_path, output_path, kernel_size):
-    """
-    Удаление шума с помощью медианного фильтра
-
-    Параметры:
-        input_path (str): путь к исходному изображению
-        output_path (str): путь для сохранения обработанного изображения
-        kernel_size (int): размер ядра фильтра (3, 5, 7...). Чем больше, тем сильнее сглаживание
-    """
-    # Загружаем изображение
+    """Применяет медианный фильтр для шумоподавления изображения"""
     img = cv2.imread(input_path)
-
-    # Применяем медианный фильтр (отлично убирает шум, сохраняя границы)
-    # kernel_size должен быть нечётным числом
-    if kernel_size % 2 == 0:
-        kernel_size += 1  # делаем нечётным, если вдруг чётное
-    denoised = cv2.medianBlur(img, kernel_size)
-
-    # Сохраняем результат
-    cv2.imwrite(output_path, denoised)
+    denoised_img = cv2.medianBlur(img, kernel_size)
+    cv2.imwrite(output_path, denoised_img)
 
 
-def get_histogram_data(img_path):
-    """
-    Возвращает массивы значений для каналов R, G, B изображения
+def plot_histograms(original_path, processed_path, output_hist_orig_path, output_hist_proc_path):
+    """Строит гистограммы распределения цветов RGB"""
+    img_orig = cv2.imread(original_path)
+    img_proc = cv2.imread(processed_path)
 
-    Параметры:
-        img_path (str): путь к изображению
+    img_orig_rgb = cv2.cvtColor(img_orig, cv2.COLOR_BGR2RGB)
+    img_proc_rgb = cv2.cvtColor(img_proc, cv2.COLOR_BGR2RGB)
 
-    Возвращает:
-        tuple: (r_flatten, g_flatten, b_flatten) — одномерные массивы значений каналов
-    """
-    img = np.array(Image.open(img_path).convert('RGB'))
-    r = img[:, :, 0].flatten()
-    g = img[:, :, 1].flatten()
-    b = img[:, :, 2].flatten()
-    return r, g, b
+    colors = ('red', 'green', 'blue')
+    channel_ids = (0, 1, 2)
 
-
-def plot_histograms(orig_path, proc_path, hist_orig_path, hist_proc_path):
-    """
-    Строит и сохраняет гистограммы распределения цветов (RGB) для двух изображений
-
-    Параметры:
-        orig_path (str): путь к исходному изображению
-        proc_path (str): путь к обработанному изображению
-        hist_orig_path (str): путь для сохранения гистограммы исходного (без расширения)
-        hist_proc_path (str): путь для сохранения гистограммы обработанного (без расширения)
-    """
-    # Гистограмма для исходного изображения
-    plt.figure(figsize=(8, 4))
-    r, g, b = get_histogram_data(orig_path)
-    plt.hist(r, bins=256, color='red', alpha=0.5, label='Красный (R)')
-    plt.hist(g, bins=256, color='green', alpha=0.5, label='Зелёный (G)')
-    plt.hist(b, bins=256, color='blue', alpha=0.5, label='Синий (B)')
+    # Гистограмма для исходного
+    plt.figure(figsize=(10, 6))
+    for channel_id, color in zip(channel_ids, colors):
+        histogram = cv2.calcHist([img_orig_rgb], [channel_id], None, [256], [0, 256])
+        plt.plot(histogram, color=color, label=f'{color.upper()} канал')
     plt.title('Гистограмма распределения цветов (Исходное изображение)')
-    plt.xlabel('Значение цвета (0-255)')
+    plt.xlabel('Интенсивность пикселей')
     plt.ylabel('Количество пикселей')
     plt.legend()
-    plt.tight_layout()
-    plt.savefig(hist_orig_path + '.png')
+    plt.grid(True, alpha=0.3)
+    plt.savefig(output_hist_orig_path, dpi=100, bbox_inches='tight')
     plt.close()
 
-    # Гистограмма для обработанного изображения
-    plt.figure(figsize=(8, 4))
-    r, g, b = get_histogram_data(proc_path)
-    plt.hist(r, bins=256, color='red', alpha=0.5, label='Красный (R)')
-    plt.hist(g, bins=256, color='green', alpha=0.5, label='Зелёный (G)')
-    plt.hist(b, bins=256, color='blue', alpha=0.5, label='Синий (B)')
+    # Гистограмма для обработанного
+    plt.figure(figsize=(10, 6))
+    for channel_id, color in zip(channel_ids, colors):
+        histogram = cv2.calcHist([img_proc_rgb], [channel_id], None, [256], [0, 256])
+        plt.plot(histogram, color=color, label=f'{color.upper()} канал')
     plt.title('Гистограмма распределения цветов (После шумоподавления)')
-    plt.xlabel('Значение цвета (0-255)')
+    plt.xlabel('Интенсивность пикселей')
     plt.ylabel('Количество пикселей')
     plt.legend()
-    plt.tight_layout()
-    plt.savefig(hist_proc_path + '.png')
+    plt.grid(True, alpha=0.3)
+    plt.savefig(output_hist_proc_path, dpi=100, bbox_inches='tight')
     plt.close()
 
 
-def plot_noise_distribution(orig_path, proc_path, noise_path):
-    """
-    Строит и сохраняет график распределения шума (разница между исходным и обработанным)
+def plot_noise_distribution(original_path, processed_path, output_path):
+    """Строит график распределения шума"""
+    img_orig = cv2.imread(original_path)
+    img_proc = cv2.imread(processed_path)
 
-    Параметры:
-        orig_path (str): путь к исходному изображению
-        proc_path (str): путь к обработанному изображению
-        noise_path (str): путь для сохранения графика шума (без расширения)
-    """
-    # Загружаем изображения как массивы
-    img_orig = np.array(Image.open(orig_path).convert('L'))  # в оттенки серого
-    img_proc = np.array(Image.open(proc_path).convert('L'))
+    noise = cv2.absdiff(img_orig, img_proc)
+    noise_gray = cv2.cvtColor(noise, cv2.COLOR_BGR2GRAY)
 
-    # Вычисляем шум = разница между исходным и обработанным (по модулю)
-    noise = np.abs(img_orig.astype(np.int16) - img_proc.astype(np.int16))
-    noise_flat = noise.flatten()
-
-    # Строим гистограмму шума
-    plt.figure(figsize=(8, 4))
-    plt.hist(noise_flat, bins=50, color='purple', alpha=0.7, edgecolor='black')
-    plt.title('График распределения шума (разница между изображениями)')
-    plt.xlabel('Интенсивность шума (0-255)')
+    plt.figure(figsize=(10, 6))
+    plt.hist(noise_gray.ravel(), bins=50, range=(0, 255), color='purple', alpha=0.7)
+    plt.title('График распределения шума')
+    plt.xlabel('Интенсивность шума')
     plt.ylabel('Количество пикселей')
     plt.grid(True, alpha=0.3)
-    plt.tight_layout()
-    plt.savefig(noise_path + '.png')
+    plt.savefig(output_path, dpi=100, bbox_inches='tight')
     plt.close()
+
+
+def add_timestamp_to_image(image_path, output_path):
+    """Накладывает на изображение текущую дату и время (увеличенный шрифт)"""
+    from PIL import ImageDraw, ImageFont
+
+    # Открываем изображение
+    img = Image.open(image_path)
+
+    if img.mode != 'RGB':
+        img = img.convert('RGB')
+
+    draw = ImageDraw.Draw(img)
+
+    # Получаем текущую дату и время
+    timestamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    print(f"[DEBUG] Добавляем дату: {timestamp}")
+
+    # Пытаемся загрузить большой шрифт
+    try:
+        # Для Windows
+        font = ImageFont.truetype("arial.ttf", 32)
+    except:
+        try:
+            # Для Linux/macOS
+            font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 32)
+        except:
+            # Если шрифт не загрузился, используем стандартный (но он маленький)
+            font = ImageFont.load_default()
+            print("[DEBUG] Стандартный шрифт (будет маленький)")
+
+    # Получаем размер текста (разные способы для разных версий PIL)
+    try:
+        # Для новых версий Pillow
+        bbox = draw.textbbox((0, 0), timestamp, font=font)
+        text_width = bbox[2] - bbox[0]
+        text_height = bbox[3] - bbox[1]
+    except:
+        # Для старых версий
+        text_width = len(timestamp) * 18
+        text_height = 35
+
+    # Позиция: правый нижний угол
+    margin = 20
+    x = img.width - text_width - margin
+    y = img.height - text_height - margin
+
+    # Рисуем полупрозрачную чёрную подложку (побольше)
+    padding = 12
+    draw.rectangle(
+        [x - padding, y - padding, x + text_width + padding, y + text_height + padding],
+        fill=(0, 0, 0, 180)  # чёрный с прозрачностью
+    )
+
+    # Рисуем белый текст
+    draw.text((x, y), timestamp, fill=(255, 255, 255), font=font)
+
+    # Сохраняем
+    img.save(output_path)
+    print(f"[DEBUG] Дата '{timestamp}' добавлена (размер шрифта ~32)")

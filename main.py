@@ -1,24 +1,20 @@
-"""
-Веб-приложение для шумоподавления изображений
-Flask + медианный фильтр + гистограммы + капча
-"""
-
 import os
+from datetime import datetime
 from flask import Flask, render_template, request
 from flask_wtf import FlaskForm
-from wtforms import IntegerField, SubmitField
+from wtforms import IntegerField, SubmitField, BooleanField
 from wtforms.validators import DataRequired, NumberRange
 from werkzeug.utils import secure_filename
-from utils import denoise_image, plot_histograms, plot_noise_distribution
+from utils import denoise_image, plot_histograms, plot_noise_distribution, add_timestamp_to_image
 
 # Создаём приложение
 app = Flask(__name__)
 
 # Секретный ключ для защиты форм
-app.config['SECRET_KEY'] = 'your-secret-key-here'
+app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'your-secret-key-here')
 
 # Настройки для загрузки файлов
-UPLOAD_FOLDER = 'static/uploaded'
+UPLOAD_FOLDER = 'static/uploads'
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
 app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024  # 16 MB
@@ -38,6 +34,7 @@ class DenoiseForm(FlaskForm):
         ],
         default=5
     )
+    add_timestamp = BooleanField('Добавить дату и время на изображение', default=False)
     submit = SubmitField('Обработать изображение')
 
 
@@ -55,6 +52,9 @@ def index():
     error_message = None
 
     if form.validate_on_submit():
+        # ОТЛАДКА: проверяем значение чекбокса
+        print(f"[DEBUG] Чекбокс 'Добавить дату' = {form.add_timestamp.data}")
+
         # Получаем капчу из формы
         captcha_answer = request.form.get('captcha_answer')
 
@@ -70,7 +70,7 @@ def index():
                 filename = secure_filename(file.filename)
                 original_path = os.path.join(app.config['UPLOAD_FOLDER'], filename)
                 file.save(original_path)
-                original_img = f'uploaded/{filename}'
+                original_img = f'uploads/{filename}'
 
                 # Путь для обработанного изображения
                 proc_filename = f'denoised_{filename}'
@@ -79,25 +79,41 @@ def index():
                 # Получаем размер фильтра
                 kernel_size = form.kernel_size.data
 
-                # Применяем шумоподавление
                 try:
+                    # Применяем шумоподавление
                     denoise_image(original_path, proc_path, kernel_size)
-                    processed_img = f'uploaded/{proc_filename}'
 
-                    # Строим гистограммы
-                    hist_orig_path = os.path.join(app.config['UPLOAD_FOLDER'], f'hist_orig_{filename}')
-                    hist_proc_path = os.path.join(app.config['UPLOAD_FOLDER'], f'hist_proc_{proc_filename}')
+                    # ОТЛАДКА: проверяем перед добавлением даты
+                    print(f"[DEBUG] Перед проверкой чекбокса, значение = {form.add_timestamp.data}")
+
+                    # Добавляем временную метку, если чекбокс отмечен
+                    if form.add_timestamp.data:
+                        print(f"[DEBUG] Чекбокс ОТМЕЧЕН! Добавляем дату на {proc_path}")
+                        add_timestamp_to_image(proc_path, proc_path)
+                        print("[DEBUG] Дата успешно добавлена")
+                    else:
+                        print("[DEBUG] Чекбокс НЕ ОТМЕЧЕН, дату не добавляем")
+
+                    processed_img = f'uploads/{proc_filename}'
+
+                    # Строим гистограммы (убираем расширение у имени файла)
+                    name_without_ext = os.path.splitext(filename)[0]
+                    proc_name_without_ext = os.path.splitext(proc_filename)[0]
+
+                    hist_orig_path = os.path.join(app.config['UPLOAD_FOLDER'], f'hist_orig_{name_without_ext}.png')
+                    hist_proc_path = os.path.join(app.config['UPLOAD_FOLDER'], f'hist_proc_{proc_name_without_ext}.png')
                     plot_histograms(original_path, proc_path, hist_orig_path, hist_proc_path)
-                    hist_orig = f'uploaded/hist_orig_{filename}.png'
-                    hist_proc = f'uploaded/hist_proc_{proc_filename}.png'
+                    hist_orig = f'uploads/hist_orig_{name_without_ext}.png'
+                    hist_proc = f'uploads/hist_proc_{proc_name_without_ext}.png'
 
                     # Строим график шума
-                    noise_path = os.path.join(app.config['UPLOAD_FOLDER'], f'noise_{filename}')
+                    noise_path = os.path.join(app.config['UPLOAD_FOLDER'], f'noise_{name_without_ext}.png')
                     plot_noise_distribution(original_path, proc_path, noise_path)
-                    noise_plot = f'uploaded/noise_{filename}.png'
+                    noise_plot = f'uploads/noise_{name_without_ext}.png'
 
                 except Exception as e:
                     error_message = f"Ошибка при обработке: {str(e)}"
+                    print(f"[ERROR] {e}")
             else:
                 error_message = "Пожалуйста, выберите файл изображения"
 

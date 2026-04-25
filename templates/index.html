@@ -1,4 +1,3 @@
-html
 <!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -15,7 +14,7 @@ html
             <hr>
             <p>📌 <strong>Медианный фильтр</strong> эффективно удаляет шум, сохраняя границы объектов.</p>
         </div>
-        
+
         <div class="row mt-4">
             <div class="col-md-6">
                 <div class="card">
@@ -25,17 +24,23 @@ html
                     <div class="card-body">
                         <form method="post" enctype="multipart/form-data">
                             {{ form.hidden_tag() }}
-                            
+
                             <div class="mb-3">
                                 <label for="image" class="form-label">📷 Выберите изображение</label>
                                 <input type="file" name="image" class="form-control" accept="image/*" required>
                                 <div class="form-text">Поддерживаются JPG, PNG, BMP и другие форматы</div>
                             </div>
-                            
+
                             <div class="mb-3">
                                 <label for="kernel_size" class="form-label">Размер фильтра (3, 5, 7, 9...)</label>
                                 <input type="number" name="kernel_size" class="form-control" value="5" min="3" max="21" step="2" required>
                                 <div class="form-text">Чем больше число, тем сильнее сглаживание (рекомендуется 3-9)</div>
+                            </div>
+
+                            <!-- ✅ ЧЕКБОКС ДЛЯ ДАТЫ (теперь внутри формы!) -->
+                            <div class="mb-3 form-check">
+                                {{ form.add_timestamp(class="form-check-input") }}
+                                {{ form.add_timestamp.label(class="form-check-label") }}
                             </div>
                             
                             <div class="mb-3">
